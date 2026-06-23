@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>Owner Operator Copilot V13.1 Billy Fuel UI</title>
+<title>Owner Operator Copilot V14 AI Validation</title>
 <style>
 :root{
   --bg:#07111f;--card:#0f1b2d;--card2:#14233a;--text:#f7f9fc;--muted:#aab7c8;
@@ -83,9 +83,9 @@ footer{padding:28px 0;color:var(--muted);font-size:12px}
 
 <main class="container">
 <section class="hero">
-  <span class="pill">V13.1 · Load Upload + Billy Fuel UI</span>
+  <span class="pill">V14 · Rate Needed + AI Upload</span>
   <h1>Clarity for your trucking business.</h1>
-  <p>Know what you keep, not just what it pays. Upload release plus Billy fuel UI: truck stop dropdown, state dropdown, and separate Diesel/DEF sections.</p>
+  <p>Know what you keep, not just what it pays. Validated load math, carrier-aware rate negotiation target, persistent load history, and secure AI screenshot extraction.</p>
   <div class="tabs">
     <button id="tab-dashboard" class="tab active" onclick="showPage('dashboard')">Dashboard</button>
     <button id="tab-upload" class="tab" onclick="showPage('upload')">Load Upload</button>
@@ -166,7 +166,7 @@ footer{padding:28px 0;color:var(--muted);font-size:12px}
       <div class="field"><label>Truck payment frequency</label><div class="input"><select id="truckPayFreq"><option>Weekly</option><option>Biweekly</option><option>Monthly</option><option>Quarterly</option><option>Annual</option><option>Paid Off</option></select></div></div>
       <div class="field"><label>Truck insurance amount</label><div class="input"><span>$</span><input id="insurance" type="number" value="325"></div></div>
       <div class="field"><label>Truck insurance frequency</label><div class="input"><select id="insuranceFreq"><option>Weekly</option><option>Biweekly</option><option>Monthly</option><option>Quarterly</option><option>Annual</option></select></div></div>
-      <div class="field"><label>Maintenance reserve</label><div class="input"><span>$</span><input id="maintPerMile" type="number" value=".03" step=".01"><span>/mi</span></div></div>
+      <div class="field"><label>Maintenance reserve</label><div class="input"><span>$</span><input id="maintPerMile" type="number" value=".15" step=".01"><span>/mi</span></div></div>
     </div>
     <hr>
     <h3>Trailer</h3>
@@ -223,7 +223,7 @@ footer{padding:28px 0;color:var(--muted);font-size:12px}
 <section id="upload" class="page">
   <div class="card">
     <h2>📸 Load Upload V1</h2>
-    <p class="small">Preview mode. Upload a load board or dispatch screenshot, confirm the fields, then send it into Analyze. AI extraction plugs into this flow later.</p>
+    <p class="small">Upload a load board or dispatch screenshot. AI extracts available fields through a secure server-side endpoint, then you confirm before analyzing.</p>
   </div>
   <br>
   <div class="grid2">
@@ -233,17 +233,20 @@ footer{padding:28px 0;color:var(--muted);font-size:12px}
         <input id="loadScreenshotFile" type="file" accept="image/*" onchange="previewLoadScreenshot(event)">
         <br><br>
         <div id="loadScreenshotPreview" class="small">No screenshot uploaded yet.</div>
+        <br>
+        <button id="extractLoadBtn" class="btn primary" type="button" onclick="extractLoadScreenshot()" disabled>Extract With AI</button>
+        <p id="extractLoadStatus" class="small">Upload an image to begin.</p>
       </div>
       <br>
       <div class="card" style="box-shadow:none">
         <h3>What V1 is testing</h3>
-        <p class="small">The goal is not perfect AI yet. The goal is to make the future workflow feel right: screenshot → extracted fields → confirm → analyze.</p>
+        <p class="small">The workflow is screenshot → secure AI extraction → driver confirmation → analyze. Missing values remain blank instead of being guessed.</p>
       </div>
     </div>
 
     <div class="card">
       <h3>2. Confirm Extracted Fields</h3>
-      <p class="small">For now, enter the fields you see in the screenshot. Later AI will fill these automatically and the driver will only confirm or fix missing fields.</p>
+      <p class="small">AI fills what it can read. Review every field and manually correct anything missing or uncertain before sending it to Analyze.</p>
 
       <div class="extractGrid">
         <div class="field"><label>Source / Board</label><div class="input"><select id="uploadSource">
@@ -284,7 +287,7 @@ footer{padding:28px 0;color:var(--muted);font-size:12px}
       <h2>Quick Analyze Load</h2>
       <div class="upload">
         <strong>Upload screenshot/rate con</strong>
-        <p class="small">Preview only. AI extraction comes later.</p>
+        <p class="small">For AI extraction, use the Load Upload tab so you can confirm the extracted fields first.</p>
         <input type="file" accept="image/*,.pdf" onchange="previewFile(event)">
         <img id="filePreview" class="preview"/>
       </div>
@@ -313,6 +316,16 @@ footer{padding:28px 0;color:var(--muted);font-size:12px}
         <p id="decisionReason" class="small">Enter load information and hit Analyze.</p>
         <p><span id="loadStrength" class="badge strong">Strong</span></p>
         <p id="deadheadWarning" class="small"></p>
+      </div>
+      <br>
+      <div id="rateNeededBox" class="card" style="display:none;background:rgba(246,189,65,.07)">
+        <h3>💵 Rate Needed To Take</h3>
+        <p class="small">Carrier-aware reverse solve using the same load calculation. The added amount is treated as negotiated linehaul revenue.</p>
+        <table><tbody>
+          <tr><td>Current Offer</td><td id="rnCurrent">$0</td></tr>
+          <tr><td>Take Threshold</td><td id="rnThreshold">$0</td></tr>
+          <tr><td><strong>Additional Revenue Needed</strong></td><td><strong id="rnAdditional">$0</strong></td></tr>
+        </tbody></table>
       </div>
       <br>
       <div class="grid2">
@@ -839,6 +852,30 @@ function calculateLoad(){
    maintCurrent:val("maintenanceCurrent"),maintProjected,maintRemaining};
 }
 
+function marginalDriverRate(){
+  const basis = $("revenueInputBasis")?.value;
+  if(basis === "driver_revenue") return 1;
+  if($("cutAppliesTo")?.value === "whole_order") return Math.max(0, val("orderDriverPercent") / 100);
+  return Math.max(0, val("linehaulDriverPercent") / 100);
+}
+
+function rateNeededToTake(r){
+  const minHour = val("minProfitHour") || 40;
+  const taxRate = Math.min(0.99, val("taxPct") / 100);
+  const netNeeded = minHour * r.tripHours;
+  const beforeTaxNeeded = netNeeded / Math.max(1 - taxRate, 0.01);
+  const revenueTruckNeeded = beforeTaxNeeded + r.fuel + r.maint + r.misc + r.fixedAllocation;
+  const additionalRevenueTruck = Math.max(0, revenueTruckNeeded - r.revenueTruck);
+  const marginalRate = marginalDriverRate();
+  const additionalGrossNeeded = marginalRate > 0 ? additionalRevenueTruck / marginalRate : additionalRevenueTruck;
+  return {
+    currentOffer: r.gross,
+    takeThreshold: r.gross + additionalGrossNeeded,
+    additionalNeeded: additionalGrossNeeded,
+    marginalRate
+  };
+}
+
 function stoplight(score){
   if(score >= 8) return {class:"green", label:"Healthy"};
   if(score >= 5) return {class:"yellow", label:"Attention"};
@@ -919,6 +956,18 @@ function analyzeLoad(save){
  $("loadStrength").textContent = strength.label;
  $("loadStrength").className = "badge " + strength.cls;
 
+ if(decision === "NEGOTIATE" || decision === "PASS") {
+   const rn = rateNeededToTake(r);
+   $("rateNeededBox").style.display = "block";
+   $("rnCurrent").textContent = money2(rn.currentOffer);
+   $("rnThreshold").textContent = money2(rn.takeThreshold);
+   $("rnAdditional").textContent = "+" + money2(rn.additionalNeeded);
+   r.rateNeeded = rn;
+ } else {
+   $("rateNeededBox").style.display = "none";
+   r.rateNeeded = null;
+ }
+
  r.decision = decision;
  r.decisionReason = reason;
  r.strength = strength.label;
@@ -929,7 +978,7 @@ function analyzeLoad(save){
  r.inputs = {
    linehaul: val("linehaul"), fsc: val("fsc"), accessorials: val("accessorials"),
    loadedMiles: val("loadedMiles"), deadheadMiles: val("deadheadMiles"), tripHours: val("tripHours"),
-   miscCost: val("miscCost"), avgSpeed: val("avgSpeed"), mpg: val("mpg"),
+   miscCost: val("miscCost"), avgSpeed: val("avgSpeed"), mpg: val("mpg"), maintPerMile: val("maintPerMile"),
    carrier: $("carrier").value, cutAppliesTo: $("cutAppliesTo").value, revenueInputBasis: $("revenueInputBasis").value,
    linehaulDriverPercent: val("linehaulDriverPercent"), orderDriverPercent: val("orderDriverPercent"),
    fscDriverPercent: val("fscDriverPercent"), fscKnownAtBooking: $("fscKnownAtBooking").value
@@ -1096,7 +1145,7 @@ function viewLoad(i){
       </tbody></table></div>
       <div class="card"><h3>Expenses</h3><table><tbody>
         <tr><td>Fuel + DEF</td><td>${money(l.fuel)}</td></tr><tr><td>Fuel source</td><td>${l.fuelSource||"estimated"}</td></tr>
-        <tr><td>Maintenance</td><td>${money(l.maint)}</td></tr><tr><td>Fixed costs</td><td>${money(l.fixedAllocation)}</td></tr>
+        <tr><td>Maintenance</td><td>${money(l.maint)}</td></tr><tr><td>Maintenance rate used</td><td>${money2(l.inputs?.maintPerMile || 0)}/mi</td></tr><tr><td>Fixed costs</td><td>${money(l.fixedAllocation)}</td></tr>
         <tr><td>Tax reserve</td><td>${money(l.tax)}</td></tr>
       </tbody></table></div>
       <div class="card"><h3>Results</h3><table><tbody>
@@ -1128,6 +1177,7 @@ function editLoad(i){
   $("orderDriverPercent").value = l.inputs.orderDriverPercent ?? $("orderDriverPercent").value;
   $("fscDriverPercent").value = l.inputs.fscDriverPercent ?? $("fscDriverPercent").value;
   $("fscKnownAtBooking").value = l.inputs.fscKnownAtBooking || $("fscKnownAtBooking").value;
+  if(l.inputs.maintPerMile !== undefined) $("maintPerMile").value = l.inputs.maintPerMile;
   updateCarrierLabels();
   
   $("origin").value=l.origin; $("destination").value=l.destination;
@@ -1146,6 +1196,7 @@ function duplicateLoad(i){
   $("orderDriverPercent").value = l.inputs.orderDriverPercent ?? $("orderDriverPercent").value;
   $("fscDriverPercent").value = l.inputs.fscDriverPercent ?? $("fscDriverPercent").value;
   $("fscKnownAtBooking").value = l.inputs.fscKnownAtBooking || $("fscKnownAtBooking").value;
+  if(l.inputs.maintPerMile !== undefined) $("maintPerMile").value = l.inputs.maintPerMile;
   updateCarrierLabels();
   
   $("origin").value=l.origin; $("destination").value=l.destination;
@@ -1204,14 +1255,85 @@ function renderClosedWeeks(){
 function previewLoadScreenshot(e){
   const file = e.target.files && e.target.files[0];
   const box = $("loadScreenshotPreview");
+  window.currentLoadScreenshotFile = file || null;
   if(!file || !box){
     if(box) box.textContent = "No screenshot uploaded yet.";
+    if($("extractLoadBtn")) $("extractLoadBtn").disabled = true;
+    if($("extractLoadStatus")) $("extractLoadStatus").textContent = "Upload an image to begin.";
     return;
   }
   const url = URL.createObjectURL(file);
   box.innerHTML = `<img src="${url}" alt="Uploaded load screenshot preview">`;
+  if($("extractLoadBtn")) $("extractLoadBtn").disabled = false;
+  if($("extractLoadStatus")) $("extractLoadStatus").textContent = "Image ready. Click Extract With AI.";
   showToast("Screenshot loaded 📸");
   validateUploadFields();
+}
+
+function fileToDataUrl(file){
+  return new Promise((resolve,reject)=>{
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("Could not read image."));
+    reader.readAsDataURL(file);
+  });
+}
+
+function setUploadField(id, value){
+  if(!$(id) || value === null || value === undefined) return;
+  $(id).value = value;
+}
+
+async function extractLoadScreenshot(){
+  const file = window.currentLoadScreenshotFile;
+  const button = $("extractLoadBtn");
+  const status = $("extractLoadStatus");
+  if(!file){ showToast("Upload a screenshot first"); return; }
+  if(file.size > 8 * 1024 * 1024){
+    if(status) status.textContent = "Image is too large. Use an image under 8 MB.";
+    return;
+  }
+
+  try {
+    if(button){ button.disabled = true; button.textContent = "Extracting…"; }
+    if(status) status.textContent = "Reading load details securely…";
+    const imageDataUrl = await fileToDataUrl(file);
+    const response = await fetch("/api/extract-load", {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({imageDataUrl, fileName:file.name})
+    });
+    const payload = await response.json().catch(()=>({}));
+    if(!response.ok) throw new Error(payload.error || "AI extraction failed.");
+    const d = payload.data || payload;
+
+    setUploadField("uploadSource", d.source);
+    setUploadField("uploadBroker", d.broker);
+    setUploadField("uploadOrigin", d.origin);
+    setUploadField("uploadDestination", d.destination);
+    setUploadField("uploadLoadedMiles", d.loadedMiles);
+    setUploadField("uploadDeadheadMiles", d.deadheadMiles);
+    setUploadField("uploadGrossPay", d.grossPay);
+    setUploadField("uploadFsc", d.fsc);
+    setUploadField("uploadStops", d.stops);
+    setUploadField("uploadWeight", d.weight);
+    setUploadField("uploadEquipment", d.equipment);
+    setUploadField("uploadCommodity", d.commodity);
+    setUploadField("uploadPickup", d.pickup);
+    setUploadField("uploadDelivery", d.delivery);
+
+    const missing = validateUploadFields();
+    if(status) status.textContent = missing.length
+      ? `Extraction complete. Review fields; ${missing.length} required field(s) still need manual entry.`
+      : "Extraction complete. Review every field before sending to Analyze.";
+    showToast("AI extraction complete ✅");
+  } catch(err) {
+    console.error(err);
+    if(status) status.textContent = err.message || "AI extraction failed.";
+    showToast("Extraction failed");
+  } finally {
+    if(button){ button.disabled = false; button.textContent = "Extract With AI"; }
+  }
 }
 
 function uploadVal(id){
@@ -1271,7 +1393,10 @@ function clearUploadFields(){
     if($(id)) $(id).value = "";
   });
   if($("loadScreenshotFile")) $("loadScreenshotFile").value = "";
+  window.currentLoadScreenshotFile = null;
   if($("loadScreenshotPreview")) $("loadScreenshotPreview").textContent = "No screenshot uploaded yet.";
+  if($("extractLoadBtn")) $("extractLoadBtn").disabled = true;
+  if($("extractLoadStatus")) $("extractLoadStatus").textContent = "Upload an image to begin.";
   validateUploadFields();
   showToast("Upload fields cleared");
 }
