@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>Owner Operator Copilot V14 AI Validation</title>
+<title>Owner Operator Copilot V14.2 Upload Cleanup</title>
 <style>
 :root{
   --bg:#07111f;--card:#0f1b2d;--card2:#14233a;--text:#f7f9fc;--muted:#aab7c8;
@@ -83,7 +83,7 @@ footer{padding:28px 0;color:var(--muted);font-size:12px}
 
 <main class="container">
 <section class="hero">
-  <span class="pill">V14 · Rate Needed + AI Upload</span>
+  <span class="pill">V14.2 · Upload Cleanup + Rate Needed</span>
   <h1>Clarity for your trucking business.</h1>
   <p>Know what you keep, not just what it pays. Validated load math, carrier-aware rate negotiation target, persistent load history, and secure AI screenshot extraction.</p>
   <div class="tabs">
@@ -250,7 +250,7 @@ footer{padding:28px 0;color:var(--muted);font-size:12px}
 
       <div class="extractGrid">
         <div class="field"><label>Source / Board</label><div class="input"><select id="uploadSource">
-          <option>Mercer</option><option>Landstar</option><option>JB Hunt</option><option>DAT</option><option>Truckstop</option><option>TQL</option><option>Dispatch Text</option><option>Other</option>
+          <option value="" selected>Select source</option><option>Mercer</option><option>Landstar</option><option>JB Hunt</option><option>DAT</option><option>Truckstop</option><option>TQL</option><option>Dispatch Text</option><option>Other</option>
         </select></div></div>
         <div class="field"><label>Broker / Carrier</label><div class="input"><input id="uploadBroker" type="text" placeholder="TQL, Mercer, Landstar..."></div></div>
 
@@ -258,7 +258,7 @@ footer{padding:28px 0;color:var(--muted);font-size:12px}
         <div class="field"><label>Destination</label><div class="input"><input id="uploadDestination" type="text" placeholder="Monument, CO"></div></div>
 
         <div class="field"><label>Loaded miles</label><div class="input"><input id="uploadLoadedMiles" type="number" step="1" placeholder="1846"><span>mi</span></div></div>
-        <div class="field"><label>Deadhead miles</label><div class="input"><input id="uploadDeadheadMiles" type="number" step="1" placeholder="99"><span>mi</span></div></div>
+        <div class="field"><label>Deadhead miles</label><div class="input"><input id="uploadDeadheadMiles" type="number" step="1" placeholder="0"><span>mi</span></div></div>
 
         <div class="field"><label>Gross pay / offered rate</label><div class="input"><span>$</span><input id="uploadGrossPay" type="number" step=".01" placeholder="4900"></div></div>
         <div class="field"><label>Fuel surcharge</label><div class="input"><span>$</span><input id="uploadFsc" type="number" step=".01" placeholder="0"></div></div>
@@ -566,7 +566,7 @@ footer{padding:28px 0;color:var(--muted);font-size:12px}
 <option value="Atlanta, GA"><option value="Chicago, IL"><option value="Dallas, TX"><option value="Houston, TX"><option value="Charlotte, NC"><option value="Nashville, TN"><option value="Memphis, TN"><option value="Indianapolis, IN"><option value="Columbus, OH"><option value="Cleveland, OH"><option value="Louisville, KY"><option value="Jacksonville, FL"><option value="Miami, FL"><option value="Orlando, FL"><option value="Tampa, FL"><option value="Richmond, VA"><option value="Harrisburg, PA"><option value="Allentown, PA"><option value="Philadelphia, PA"><option value="Hartford, CT"><option value="Windsor, CT"><option value="Wallingford, CT"><option value="Boston, MA"><option value="Baltimore, MD"><option value="Newark, NJ"><option value="Kansas City, MO"><option value="St. Louis, MO"><option value="Denver, CO"><option value="Phoenix, AZ"><option value="Los Angeles, CA"><option value="Reno, NV"><option value="Salt Lake City, UT">
 </datalist>
 <div id="toast" class="toast">Saved ✅</div>
-<button class="fab" onclick="showPage('analyze')">Analyze Load</button>
+<button id="mobileAnalyzeFab" class="fab" onclick="showPage('analyze')">Analyze Load</button>
 
 <div id="modalBackdrop" class="modalBackdrop">
   <div class="modal">
@@ -722,6 +722,8 @@ function showPage(page){
   document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
   $(page).classList.add("active");
   $("tab-"+page).classList.add("active");
+  const fab = $("mobileAnalyzeFab");
+  if(fab) fab.style.display = ["dashboard","operation"].includes(page) ? "" : "none";
   updateDashboard();
   if(page === "analyze") analyzeLoad(false);
 }
@@ -867,10 +869,12 @@ function rateNeededToTake(r){
   const revenueTruckNeeded = beforeTaxNeeded + r.fuel + r.maint + r.misc + r.fixedAllocation;
   const additionalRevenueTruck = Math.max(0, revenueTruckNeeded - r.revenueTruck);
   const marginalRate = marginalDriverRate();
-  const additionalGrossNeeded = marginalRate > 0 ? additionalRevenueTruck / marginalRate : additionalRevenueTruck;
+  const rawAdditionalGrossNeeded = marginalRate > 0 ? additionalRevenueTruck / marginalRate : additionalRevenueTruck;
+  const takeThreshold = Math.ceil((r.gross + rawAdditionalGrossNeeded) * 100) / 100;
+  const additionalGrossNeeded = Math.max(0, takeThreshold - r.gross);
   return {
     currentOffer: r.gross,
-    takeThreshold: r.gross + additionalGrossNeeded,
+    takeThreshold,
     additionalNeeded: additionalGrossNeeded,
     marginalRate
   };
@@ -1324,7 +1328,7 @@ async function extractLoadScreenshot(){
     setUploadField("uploadOrigin", d.origin);
     setUploadField("uploadDestination", d.destination);
     setUploadField("uploadLoadedMiles", d.loadedMiles);
-    setUploadField("uploadDeadheadMiles", d.deadheadMiles);
+    setUploadField("uploadDeadheadMiles", (d.deadheadMiles === null || d.deadheadMiles === undefined || d.deadheadMiles === "") ? 0 : d.deadheadMiles);
     setUploadField("uploadGrossPay", d.grossPay);
     setUploadField("uploadFsc", d.fsc);
     setUploadField("uploadStops", d.stops);
@@ -1401,11 +1405,12 @@ function sendUploadToAnalyze(){
   updateTripHours();
   showPage("analyze");
   analyzeLoad(false);
+  clearUploadFields(true);
   showToast("Load sent to Analyze ✅");
 }
 
-function clearUploadFields(){
-  ["uploadBroker","uploadOrigin","uploadDestination","uploadLoadedMiles","uploadDeadheadMiles","uploadGrossPay","uploadFsc","uploadStops","uploadWeight","uploadEquipment","uploadCommodity","uploadPickup","uploadDelivery"].forEach(id=>{
+function clearUploadFields(silent=false){
+  ["uploadSource","uploadBroker","uploadOrigin","uploadDestination","uploadLoadedMiles","uploadDeadheadMiles","uploadGrossPay","uploadFsc","uploadStops","uploadWeight","uploadEquipment","uploadCommodity","uploadPickup","uploadDelivery"].forEach(id=>{
     if($(id)) $(id).value = "";
   });
   if($("loadScreenshotFile")) $("loadScreenshotFile").value = "";
@@ -1414,7 +1419,7 @@ function clearUploadFields(){
   if($("extractLoadBtn")) $("extractLoadBtn").disabled = true;
   if($("extractLoadStatus")) $("extractLoadStatus").textContent = "Upload an image to begin.";
   validateUploadFields();
-  showToast("Upload fields cleared");
+  if(!silent) showToast("Upload fields cleared");
 }
 
 function previewFile(e){ const f=e.target.files[0]; if(f && f.type.startsWith("image/")){ const url=URL.createObjectURL(f); $("filePreview").src=url; $("filePreview").style.display="inline-block"; } }

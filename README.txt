@@ -22,3 +22,11 @@ V14.1 upload reset fix:
 - Prior confirmation fields are cleared before each extraction while preserving the current image preview.
 - Send to Analyze resets accessorials, misc cost, and strategy.
 - Trip hours recalculate before analysis.
+
+
+V14.2 final cleanup:
+- Upload confirmation starts blank; source defaults to Select source.
+- Unknown deadhead defaults to 0 unless explicitly extracted.
+- Upload form clears after Send to Analyze.
+- Floating Analyze button hidden on Upload and Analyze pages.
+- Rate Needed threshold always rounds upward to the next cent.
