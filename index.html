@@ -1280,8 +1280,9 @@ function fileToDataUrl(file){
 }
 
 function setUploadField(id, value){
-  if(!$(id) || value === null || value === undefined) return;
-  $(id).value = value;
+  const el = $(id);
+  if(!el) return;
+  el.value = (value === null || value === undefined) ? "" : value;
 }
 
 async function extractLoadScreenshot(){
@@ -1293,6 +1294,17 @@ async function extractLoadScreenshot(){
     if(status) status.textContent = "Image is too large. Use an image under 8 MB.";
     return;
   }
+
+  // Clear prior extracted values so a new screenshot cannot inherit stale data.
+  // Preserve the newly uploaded image and file reference while resetting the fields.
+  const savedFile = window.currentLoadScreenshotFile;
+  clearUploadFields();
+  window.currentLoadScreenshotFile = savedFile;
+  if($("loadScreenshotFile")) $("loadScreenshotFile").value = "";
+  if($("loadScreenshotPreview")){
+    $("loadScreenshotPreview").innerHTML = `<img src="${URL.createObjectURL(savedFile)}" alt="Uploaded load screenshot preview">`;
+  }
+  if(button) button.disabled = false;
 
   try {
     if(button){ button.disabled = true; button.textContent = "Extracting…"; }
@@ -1368,9 +1380,12 @@ function sendUploadToAnalyze(){
   $("origin").value = uploadVal("uploadOrigin");
   $("destination").value = uploadVal("uploadDestination");
   $("loadedMiles").value = val("uploadLoadedMiles");
-  $("deadheadMiles").value = val("uploadDeadheadMiles");
+  $("deadheadMiles").value = val("uploadDeadheadMiles") || 0;
   $("linehaul").value = val("uploadGrossPay");
-  $("fsc").value = val("uploadFsc");
+  $("fsc").value = val("uploadFsc") || 0;
+  $("accessorials").value = 0;
+  $("miscCost").value = 0;
+  $("strategy").value = "Normal load";
 
   window.lastUploadContext = {
     source: uploadVal("uploadSource"),
@@ -1383,6 +1398,7 @@ function sendUploadToAnalyze(){
     delivery: uploadVal("uploadDelivery")
   };
 
+  updateTripHours();
   showPage("analyze");
   analyzeLoad(false);
   showToast("Load sent to Analyze ✅");

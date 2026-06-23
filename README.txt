@@ -16,3 +16,9 @@ Included changes:
 - Saved loads now retain the maintenance rate used and restore it on edit/duplicate.
 - Carrier-aware Rate Needed To Take added for NEGOTIATE/PASS decisions.
 - Secure AI screenshot extraction added through /api/extract-load.
+
+V14.1 upload reset fix:
+- AI extraction now blanks fields when the model returns null/undefined.
+- Prior confirmation fields are cleared before each extraction while preserving the current image preview.
+- Send to Analyze resets accessorials, misc cost, and strategy.
+- Trip hours recalculate before analysis.
